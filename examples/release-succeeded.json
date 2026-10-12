@@ -1,0 +1,17 @@
+{
+  "project": "cargo-scout",
+  "build_id": "build-142",
+  "revision": "9ac41de",
+  "status": "succeeded",
+  "duration_ms": 8420,
+  "release": {
+    "environment": "production",
+    "promoted": true,
+    "version": "v1.8.0"
+  },
+  "diagnostics": [
+    { "level": "info", "tool": "cargo test", "message": "84 tests passed" },
+    { "level": "warning", "tool": "clippy", "message": "1 allowed lint" }
+  ]
+}
+
