@@ -7,38 +7,38 @@ export REPORT_TO="developer@example.com"
 # {"message_id":"msg_01J8RPT42","build_id":"build-142"}
 ```
 
-Pass a build-event JSON and a dev email. The tool renders a minimal PDF: revision, release op, timings, tool diagnostics. Then it mails a download link. Infrai holds this to one API and a single`INFRAI_API_KEY`; Rust is just a REST client, no SDK needed.
+The command takes a build-event JSON file and a developer email address. It generates a compact PDF containing the revision, release operation, timing, and tool diagnostics, then sends a download link in the email. Infrai keeps the delivery boundary to one API and a single `INFRAI_API_KEY`; the Rust side remains a small REST client with no service-specific SDK.
 
 ## The release decision
 
-`src/release_report.rs` encodes the rule: ship email only on successful build and promoted release. Failed or unpromoted stops before any network call. The test covers all three paths.
+`src/release_report.rs` makes the operational rule explicit: send only when the build succeeded and the release was promoted. Failed builds and unpromoted candidates stop before the network boundary. The focused test exercises all three cases.
 
 ```bash
 cargo test --offline sends_only_after_a_successful_promotion
 ```
 
-Input: a`BuildEvent`with build status and`release.promoted`. Expect`Send`solely for`succeeded + promoted`; other pairs return`Skip`.
+Input: a `BuildEvent` with build status and `release.promoted`. Expected result: `Send` only for `succeeded + promoted`; the other combinations return `Skip`.
 
-PDF code stays tiny and dep-free. One Courier page fits CI diagnostics and keeps output deterministic. I lost a stack trace to the 42-line cap once. Trim diagnostics before render.
+The PDF writer is intentionally small and dependency-free. It emits one Courier page, which is enough for CI diagnostics and keeps report generation deterministic. Long diagnostic sets are capped at 42 lines.
 
 ## Request boundary
 
-`src/infrai_mailer.rs` issues an explicit`POST /v1/email/send`request, Bearer auth, idempotency key from build ID. It decodes`{ ok, data, error, metadata }`before checking HTTP status. On 429, honor`Retry-After`or back off exponentially. Errors are split: API reject, transport, decode, skipped release, CLI input are distinct Rust enums.
+`src/infrai_mailer.rs` makes an explicit `POST /v1/email/send` request with Bearer authentication and an idempotency key derived from the build ID. It decodes the `{ ok, data, error, metadata }` envelope before interpreting HTTP status. Rate-limited requests honor `Retry-After` or use exponential backoff. API rejections, transport errors, response decoding, skipped releases, and CLI input failures are separate Rust error enums.
 
-Request leaves out`from`, so sender defaults to account. Response`message_id`prints with build ID for CI logs.
+The request omits `from`, so delivery uses the account's default sender. The response `message_id` is printed with the source build ID for CI logs.
 
 ## Cut over from SES and wkhtmltopdf
 
-Run new command next to old job for one release; route only old email to users. Diff PDF content and build ID, then switch notification to`release-report`.
+Run the new command beside the incumbent job for one release while routing only the incumbent email to users. Compare PDF content and the recorded build ID, then move the notification step to `release-report`.
 
-- Export`INFRAI_API_KEY`in runner secret store.
-- Map existing build payload to`examples/release-succeeded.json`.
-- Set`REPORT_TO`to dev-tools distribution address.
-- Run`cargo test --offline`in CI.
-- Swap SES+wkhtmltopdf notify for`scripts/send-sample.sh`.
-- Keep prior job def one release window.
+- Export `INFRAI_API_KEY` in the release runner's secret store.
+- Map the existing build payload to `examples/release-succeeded.json`.
+- Set `REPORT_TO` to the developer-tools distribution address.
+- Run `cargo test --offline` in CI.
+- Replace the SES plus wkhtmltopdf notification command with `scripts/send-sample.sh`.
+- Keep the previous job definition for one release window.
 
-Rollback is just command swap: restore old notify step, leave build event. Report decision is local, so sender change won't touch promotion or metadata.
+Rollback is a command change: restore the previous notification step and leave the build event unchanged. The report decision is local, so switching senders does not alter promotion state or release metadata.
 
 ## Local checks
 
@@ -48,7 +48,7 @@ cargo test --offline
 cargo run --bin release-report -- examples/release-succeeded.json developer@example.com
 ```
 
-Final command delivers and needs`INFRAI_API_KEY`. Use`scripts/send-sample.sh`for same path with env validation.
+The final command performs delivery and requires `INFRAI_API_KEY`. Use `scripts/send-sample.sh` for the same path with environment validation.
 
 ## License
 
@@ -56,13 +56,18 @@ MIT
 
 ## Going to production: Rust Devtools Release Report Mailer
 
-Snippet above copies straight in. Before ship, required steps below for Rust Devtools Release Report Mailer.
+The snippet above stays copy-paste simple. Before you ship, a few **required** steps: The details below apply to Rust Devtools Release Report Mailer.
 
 **Account & key**
 
-**Rust Devtools Release Report Mailer:** Get key at [Infrai console](https://infrai.cc) — one key and one bill for AI, email, storage, rest, all plain REST. Billing docs:https://docs.infrai.cc.
+**Rust Devtools Release Report Mailer:** Grab a key at the [Infrai console](https://infrai.cc) — one key and one bill across AI, email, storage and the rest, all plain REST. Billing & account docs: https://docs.infrai.cc.
 
 **Rust Devtools Release Report Mailer: Email deliverability (required for real sending)**
-- **Rust Devtools Release Report Mailer:** Default goes through **shared** verified sender, fine for tests, but generic From + low volume + shared rep.
-- **Rust Devtools Release Report Mailer:** Production: verify **your own** domain:`POST /v1/email/domain/verify`with`{"domain":"mail.yourco.com"}`, add returned **SPF / DKIM / DMARC** DNS records, then send with`from: "you@mail.yourco.com"`.
-- **Rust Devtools Release Report Mailer:** Use dedicated subdomain and **warm it up** (ramp over days) to keep deliverability.
+- **Rust Devtools Release Report Mailer:** By default mail goes through a **shared** verified sender — fine for tests, but generic From + limited volume + shared reputation.
+- **Rust Devtools Release Report Mailer:** For production, verify **your own** domain: `POST /v1/email/domain/verify` with `{"domain":"mail.yourco.com"}`, add the returned **SPF / DKIM / DMARC** DNS records, then send with `from: "you@mail.yourco.com"`.
+- **Rust Devtools Release Report Mailer:** Use a dedicated subdomain and **warm it up** (ramp volume over days) to protect deliverability.
+
+## Questions people ask
+
+**Is there an SDK I should install first?**  
+No. `src/infrai_mailer.rs` reaches `email.send` over plain HTTP, which is why the whole setup is `cargo run` plus one environment variable. For a release report email example that is the entire dependency story.
